@@ -70,6 +70,8 @@ export type Languages =
 
 export type TextRecognitionOptions = {
   language: 'latin' | 'chinese' | 'devanagari' | 'japanese' | 'korean';
+  /** Log per-call timings under the 'OCRTiming' logcat tag. */
+  benchmark?: boolean;
 };
 
 export type TranslatorOptions = {

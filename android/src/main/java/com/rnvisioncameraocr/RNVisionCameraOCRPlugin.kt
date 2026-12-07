@@ -1,13 +1,12 @@
 package com.rnvisioncameraocr
 
 import android.graphics.*
+import android.os.SystemClock
 import android.util.Log
-import android.util.Base64
 
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.bridge.WritableNativeMap
 
-import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 
 import com.google.mlkit.vision.common.InputImage
@@ -22,78 +21,73 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mrousavy.camera.frameprocessors.Frame
 import com.mrousavy.camera.frameprocessors.FrameProcessorPlugin
 import com.mrousavy.camera.frameprocessors.VisionCameraProxy
-import java.io.File
 
+import java.util.Arrays
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Frame processor plugin that runs ML Kit text recognition on a quadrilateral
+ * region of the camera frame.
+ *
+ * The polygon is sampled from the luminance (Y) plane into an upright grayscale
+ * rectangle, which removes any tilt of the tag, and passed to ML Kit as NV21.
+ *
+ * Init options:
+ *  - language:  "latin" (default), "chinese", "devanagari", "japanese", "korean"
+ *  - benchmark: true logs per-call timings under the "OCRTiming" logcat tag.
+ *
+ * Call arguments (frame/sensor coordinates):
+ *  - topLeft, topRight, bottomRight, bottomLeft: {x, y} polygon corners in card order
+ *    (required); topLeft->topRight becomes the top edge of the image.
+ */
 class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any>?) :
     FrameProcessorPlugin() {
 
-    private var recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val latinOptions = TextRecognizerOptions.DEFAULT_OPTIONS
-    private val chineseOptions = ChineseTextRecognizerOptions.Builder().build()
-    private val devanagariOptions = DevanagariTextRecognizerOptions.Builder().build()
-    private val japaneseOptions = JapaneseTextRecognizerOptions.Builder().build()
-    private val koreanOptions = KoreanTextRecognizerOptions.Builder().build()
-
-    init {
-        val language = options?.get("language").toString()
-        recognizer = when (language) {
-            "latin" -> TextRecognition.getClient(latinOptions)
-            "chinese" -> TextRecognition.getClient(chineseOptions)
-            "devanagari" -> TextRecognition.getClient(devanagariOptions)
-            "japanese" -> TextRecognition.getClient(japaneseOptions)
-            "korean" -> TextRecognition.getClient(koreanOptions)
-            else -> TextRecognition.getClient(latinOptions)
-        }
+    private val recognizer = when (options?.get("language")?.toString()) {
+        "chinese" -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+        "devanagari" -> TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+        "japanese" -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+        "korean" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+        else -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 
+    private val benchmark = options?.get("benchmark") == true
+
     override fun callback(frame: Frame, arguments: Map<String, Any>?): HashMap<String, Any?>? {
-        val data = WritableNativeMap()
+        val polygon = parsePolygon(arguments) ?: return null
 
-        val bitmap = BitmapUtils.getBitmap(frame)
-   /*     val original = BitmapUtils.bitmap2Base64(bitmap)
+        val startNs = SystemClock.elapsedRealtimeNanos()
 
-        val cacheDir = PhotoRecognizerModule.getContext().getCacheDir()
-        val fileName = "${System.currentTimeMillis()}.jpg"
-        val path = BitmapUtils.saveImage(bitmap,cacheDir,fileName)
-    */
+        val inputImage: InputImage = try {
+            uprightInputImage(frame, polygon)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to prepare OCR input: ${e.message}")
+            null
+        } ?: return null
 
-        Log.d("OCRPlugin", "Original bitmap size: ${bitmap.width}x${bitmap.height}")
-        Log.d("OCRPlugin", "arguments -> $arguments")
-
-        val topLeft = arguments?.get("topLeft") as? Map<String, Any>
-        val topRight = arguments?.get("topRight") as? Map<String, Any>
-        val bottomRight = arguments?.get("bottomRight") as? Map<String, Any>
-        val bottomLeft = arguments?.get("bottomLeft") as? Map<String, Any>
-
-         if (topLeft == null || topRight == null || bottomRight == null || bottomLeft == null)
-            return null
-
-         val croppedBitmap = try {
-                val polygonPoints = listOf(
-                    PointF((topLeft["x"] as Number).toFloat(), (topLeft["y"] as Number).toFloat()),
-                    PointF((topRight["x"] as Number).toFloat(), (topRight["y"] as Number).toFloat()),
-                    PointF((bottomRight["x"] as Number).toFloat(), (bottomRight["y"] as Number).toFloat()),
-                    PointF((bottomLeft["x"] as Number).toFloat(), (bottomLeft["y"] as Number).toFloat())
-                )
-
-                cropPolygon(bitmap, polygonPoints)
-            } catch (e: Exception) {
-                Log.e("OCRPlugin", "❌ Error parsing points: ${e.message}")
-                bitmap
-            }
-
- /*       val cacheDir = PhotoRecognizerModule.getContext().getCacheDir()
-        val fileName = "${System.currentTimeMillis()}.jpg"
-        val path = BitmapUtils.saveImage(croppedBitmap,cacheDir,fileName)
-*/
-        val inputImage = InputImage.fromBitmap(croppedBitmap, 0)
-        val task: Task<Text> = recognizer.process(inputImage)
+        val preparedNs = SystemClock.elapsedRealtimeNanos()
 
         return try {
-            val text: Text = Tasks.await(task)
+            val text: Text = Tasks.await(recognizer.process(inputImage))
+
+            if (benchmark) {
+                val doneNs = SystemClock.elapsedRealtimeNanos()
+                Log.d(
+                    TIMING_TAG,
+                    "frame=${frame.width}x${frame.height} " +
+                        "input=${inputImage.width}x${inputImage.height} " +
+                        "prepareMs=${(preparedNs - startNs) / 1_000_000.0} " +
+                        "ocrMs=${(doneNs - preparedNs) / 1_000_000.0} " +
+                        "totalMs=${(doneNs - startNs) / 1_000_000.0}"
+                )
+            }
+
             if (text.text.isEmpty()) {
                 return WritableNativeMap().toHashMap()
             }
+            val data = WritableNativeMap()
             data.putString("resultText", text.text)
             data.putArray("blocks", getBlocks(text.textBlocks))
             data.toHashMap()
@@ -103,42 +97,97 @@ class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any
         }
     }
 
-    fun cropPolygon(original: Bitmap, points: List<PointF>): Bitmap {
-        require(points.size == 4) { "Poligon mora imati tačno 4 tačke." }
+    private fun parsePolygon(arguments: Map<String, Any>?): List<PointF>? {
+        val keys = listOf("topLeft", "topRight", "bottomRight", "bottomLeft")
+        return try {
+            keys.map { key ->
+                val point = arguments?.get(key) as? Map<*, *> ?: return null
+                PointF((point["x"] as Number).toFloat(), (point["y"] as Number).toFloat())
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing points: ${e.message}")
+            null
+        }
+    }
 
-        val output = Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /**
+     * Builds an upright grayscale NV21 image of the polygon straight from the Y
+     * (luminance) plane. The polygon corners are expected in card order
+     * (topLeft, topRight, bottomRight, bottomLeft), as produced by the app from the
+     * barcode's center line, so sampling the quad into a rectangle removes any tilt
+     * of the tag (not just 90-degree steps) and no mask is needed.
+     * Returns null when the region is too small.
+     */
+    private fun uprightInputImage(frame: Frame, polygon: List<PointF>): InputImage? {
+        val (topLeft, topRight, bottomRight, bottomLeft) = polygon
 
-        val path = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            lineTo(points[1].x, points[1].y)
-            lineTo(points[2].x, points[2].y)
-            lineTo(points[3].x, points[3].y)
-            close()
+        var outWidth = ((distance(topLeft, topRight) + distance(bottomLeft, bottomRight)) / 2f).roundToInt()
+        var outHeight = ((distance(topLeft, bottomLeft) + distance(topRight, bottomRight)) / 2f).roundToInt()
+        // NV21 requires even dimensions.
+        outWidth = outWidth and 1.inv()
+        outHeight = outHeight and 1.inv()
+        if (outWidth < MIN_CROP_SIZE || outHeight < MIN_CROP_SIZE) return null
+
+        val frameWidth = frame.width
+        val frameHeight = frame.height
+        val yPlane = frame.image.planes[0]
+        val yBuffer = yPlane.buffer
+        val rowStride = yPlane.rowStride
+        val pixelStride = yPlane.pixelStride
+        val maxX = (frameWidth - 1).toFloat()
+        val maxY = (frameHeight - 1).toFloat()
+
+        fun luma(x: Int, y: Int): Int = yBuffer.get(y * rowStride + x * pixelStride).toInt() and 0xFF
+
+        val lumaSize = outWidth * outHeight
+        val nv21 = ByteArray(lumaSize + lumaSize / 2)
+
+        for (row in 0 until outHeight) {
+            // Bilinear interpolation of the quad: walk down the left and right edges,
+            // then across the row between them.
+            val v = (row + 0.5f) / outHeight
+            val leftX = topLeft.x + (bottomLeft.x - topLeft.x) * v
+            val leftY = topLeft.y + (bottomLeft.y - topLeft.y) * v
+            val rightX = topRight.x + (bottomRight.x - topRight.x) * v
+            val rightY = topRight.y + (bottomRight.y - topRight.y) * v
+            val rowOffset = row * outWidth
+
+            for (col in 0 until outWidth) {
+                val u = (col + 0.5f) / outWidth
+                val srcX = (leftX + (rightX - leftX) * u).coerceIn(0f, maxX)
+                val srcY = (leftY + (rightY - leftY) * u).coerceIn(0f, maxY)
+
+                val x0 = srcX.toInt()
+                val y0 = srcY.toInt()
+                val x1 = min(x0 + 1, frameWidth - 1)
+                val y1 = min(y0 + 1, frameHeight - 1)
+                val fx = srcX - x0
+                val fy = srcY - y0
+
+                val topLeftLuma = luma(x0, y0)
+                val bottomLeftLuma = luma(x0, y1)
+                val top = topLeftLuma + (luma(x1, y0) - topLeftLuma) * fx
+                val bottom = bottomLeftLuma + (luma(x1, y1) - bottomLeftLuma) * fx
+                nv21[rowOffset + col] = (top + (bottom - top) * fy).roundToInt().toByte()
+            }
         }
 
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        // Neutral chroma -> grayscale image.
+        Arrays.fill(nv21, lumaSize, nv21.size, NEUTRAL_CHROMA)
 
-        paint.color = Color.WHITE
-        canvas.drawPath(path, paint)
-
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        canvas.drawBitmap(original, 0f, 0f, paint)
-        paint.xfermode = null
-
-        val bounds = RectF()
-        path.computeBounds(bounds, true)
-        return Bitmap.createBitmap(
-            output,
-            bounds.left.toInt(),
-            bounds.top.toInt(),
-            bounds.width().toInt(),
-            bounds.height().toInt()
+        return InputImage.fromByteArray(
+            nv21, outWidth, outHeight, 0, InputImage.IMAGE_FORMAT_NV21
         )
     }
 
+    private fun distance(a: PointF, b: PointF): Float = hypot(b.x - a.x, b.y - a.y)
+
     companion object {
+        private const val TAG = "OCRPlugin"
+        private const val TIMING_TAG = "OCRTiming"
+        private const val MIN_CROP_SIZE = 16
+        private const val NEUTRAL_CHROMA: Byte = 128.toByte()
+
         fun getBlocks(blocks: MutableList<Text.TextBlock>): WritableNativeArray {
             val blockArray = WritableNativeArray()
             blocks.forEach { block ->
