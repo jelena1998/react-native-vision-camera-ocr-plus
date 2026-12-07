@@ -23,6 +23,8 @@ import com.mrousavy.camera.frameprocessors.FrameProcessorPlugin
 import com.mrousavy.camera.frameprocessors.VisionCameraProxy
 
 import java.util.Arrays
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -130,14 +132,29 @@ class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any
 
         val frameWidth = frame.width
         val frameHeight = frame.height
-        val yPlane = frame.image.planes[0]
-        val yBuffer = yPlane.buffer
-        val rowStride = yPlane.rowStride
-        val pixelStride = yPlane.pixelStride
-        val maxX = (frameWidth - 1).toFloat()
-        val maxY = (frameHeight - 1).toFloat()
 
-        fun luma(x: Int, y: Int): Int = yBuffer.get(y * rowStride + x * pixelStride).toInt() and 0xFF
+        // Copy only the rows/columns the quad touches (plus one pixel for interpolation)
+        // into a plain array with bulk reads; per-pixel ByteBuffer.get() calls on the
+        // camera buffer were the main cost of this step at 1920x1080.
+        val srcLeft = floor(polygon.minOf { it.x }).toInt().coerceIn(0, frameWidth - 1)
+        val srcTop = floor(polygon.minOf { it.y }).toInt().coerceIn(0, frameHeight - 1)
+        val srcRight = (ceil(polygon.maxOf { it.x }).toInt() + 1).coerceIn(srcLeft + 1, frameWidth)
+        val srcBottom = (ceil(polygon.maxOf { it.y }).toInt() + 1).coerceIn(srcTop + 1, frameHeight)
+        val srcWidth = srcRight - srcLeft
+        val srcHeight = srcBottom - srcTop
+        val src = copyLumaRegion(frame, srcLeft, srcTop, srcWidth, srcHeight)
+
+        val maxX = (srcWidth - 1).toFloat()
+        val maxY = (srcHeight - 1).toFloat()
+        // Quad corners relative to the copied region.
+        val tlX = topLeft.x - srcLeft
+        val tlY = topLeft.y - srcTop
+        val trX = topRight.x - srcLeft
+        val trY = topRight.y - srcTop
+        val brX = bottomRight.x - srcLeft
+        val brY = bottomRight.y - srcTop
+        val blX = bottomLeft.x - srcLeft
+        val blY = bottomLeft.y - srcTop
 
         val lumaSize = outWidth * outHeight
         val nv21 = ByteArray(lumaSize + lumaSize / 2)
@@ -146,10 +163,10 @@ class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any
             // Bilinear interpolation of the quad: walk down the left and right edges,
             // then across the row between them.
             val v = (row + 0.5f) / outHeight
-            val leftX = topLeft.x + (bottomLeft.x - topLeft.x) * v
-            val leftY = topLeft.y + (bottomLeft.y - topLeft.y) * v
-            val rightX = topRight.x + (bottomRight.x - topRight.x) * v
-            val rightY = topRight.y + (bottomRight.y - topRight.y) * v
+            val leftX = tlX + (blX - tlX) * v
+            val leftY = tlY + (blY - tlY) * v
+            val rightX = trX + (brX - trX) * v
+            val rightY = trY + (brY - trY) * v
             val rowOffset = row * outWidth
 
             for (col in 0 until outWidth) {
@@ -159,16 +176,20 @@ class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any
 
                 val x0 = srcX.toInt()
                 val y0 = srcY.toInt()
-                val x1 = min(x0 + 1, frameWidth - 1)
-                val y1 = min(y0 + 1, frameHeight - 1)
+                val x1 = min(x0 + 1, srcWidth - 1)
+                val y1 = min(y0 + 1, srcHeight - 1)
                 val fx = srcX - x0
                 val fy = srcY - y0
 
-                val topLeftLuma = luma(x0, y0)
-                val bottomLeftLuma = luma(x0, y1)
-                val top = topLeftLuma + (luma(x1, y0) - topLeftLuma) * fx
-                val bottom = bottomLeftLuma + (luma(x1, y1) - bottomLeftLuma) * fx
-                nv21[rowOffset + col] = (top + (bottom - top) * fy).roundToInt().toByte()
+                val row0 = y0 * srcWidth
+                val row1 = y1 * srcWidth
+                val p00 = src[row0 + x0].toInt() and 0xFF
+                val p10 = src[row0 + x1].toInt() and 0xFF
+                val p01 = src[row1 + x0].toInt() and 0xFF
+                val p11 = src[row1 + x1].toInt() and 0xFF
+                val top = p00 + (p10 - p00) * fx
+                val bottom = p01 + (p11 - p01) * fx
+                nv21[rowOffset + col] = (top + (bottom - top) * fy + 0.5f).toInt().toByte()
             }
         }
 
@@ -181,6 +202,31 @@ class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any
     }
 
     private fun distance(a: PointF, b: PointF): Float = hypot(b.x - a.x, b.y - a.y)
+
+    /** Copies a rectangle of the Y plane into a tightly packed array (row stride = width). */
+    private fun copyLumaRegion(frame: Frame, left: Int, top: Int, width: Int, height: Int): ByteArray {
+        val yPlane = frame.image.planes[0]
+        val buffer = yPlane.buffer.duplicate()
+        val rowStride = yPlane.rowStride
+        val pixelStride = yPlane.pixelStride
+        val out = ByteArray(width * height)
+
+        if (pixelStride == 1) {
+            for (row in 0 until height) {
+                buffer.position((top + row) * rowStride + left)
+                buffer.get(out, row * width, width)
+            }
+        } else {
+            for (row in 0 until height) {
+                val srcRow = (top + row) * rowStride + left * pixelStride
+                val dstRow = row * width
+                for (col in 0 until width) {
+                    out[dstRow + col] = buffer.get(srcRow + col * pixelStride)
+                }
+            }
+        }
+        return out
+    }
 
     companion object {
         private const val TAG = "OCRPlugin"
