@@ -1,5 +1,3 @@
-export { Camera, useTranslate, useTextRecognition } from './Camera';
-
-export { RemoveLanguageModel } from './RemoveLanguageModel';
+export { Camera, useTextRecognition } from './Camera';
 
 export { PhotoRecognizer } from './PhotoRecognizer';

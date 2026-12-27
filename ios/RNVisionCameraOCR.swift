@@ -6,10 +6,6 @@ import QuartzCore
 import VisionCamera
 import MLKitVision
 import MLKitTextRecognition
-import MLKitTextRecognitionChinese
-import MLKitTextRecognitionDevanagari
-import MLKitTextRecognitionJapanese
-import MLKitTextRecognitionKorean
 import MLKitCommon
 
 /**
@@ -20,7 +16,6 @@ import MLKitCommon
  * rectangle, which removes any tilt of the tag, and passed to ML Kit.
  *
  * Init options:
- *  - language:  "latin" (default), "chinese", "devanagari", "japanese", "korean"
  *  - benchmark: true logs per-call timings with the "OCRTiming" prefix.
  *
  * Call arguments (frame/sensor coordinates, i.e. pixel buffer coordinates):
@@ -33,30 +28,12 @@ public class RNVisionCameraOCR: FrameProcessorPlugin {
     private static let minCropSize = 16
     private static let pointKeys = ["topLeft", "topRight", "bottomRight", "bottomLeft"]
 
-    private var textRecognizer = TextRecognizer()
-    private static let latinOptions = TextRecognizerOptions()
-    private static let chineseOptions = ChineseTextRecognizerOptions()
-    private static let devanagariOptions = DevanagariTextRecognizerOptions()
-    private static let japaneseOptions = JapaneseTextRecognizerOptions()
-    private static let koreanOptions = KoreanTextRecognizerOptions()
+    private let textRecognizer = TextRecognizer.textRecognizer(options: TextRecognizerOptions())
     private var benchmark = false
 
 
     public override init(proxy: VisionCameraProxyHolder, options: [AnyHashable: Any]! = [:]) {
         super.init(proxy: proxy, options: options)
-        let language = options["language"] as? String ?? "latin"
-        switch language {
-        case "chinese":
-            self.textRecognizer = TextRecognizer.textRecognizer(options: RNVisionCameraOCR.chineseOptions)
-        case "devanagari":
-            self.textRecognizer = TextRecognizer.textRecognizer(options: RNVisionCameraOCR.devanagariOptions)
-        case "japanese":
-            self.textRecognizer = TextRecognizer.textRecognizer(options: RNVisionCameraOCR.japaneseOptions)
-        case "korean":
-            self.textRecognizer = TextRecognizer.textRecognizer(options: RNVisionCameraOCR.koreanOptions)
-        default:
-            self.textRecognizer = TextRecognizer.textRecognizer(options: RNVisionCameraOCR.latinOptions)
-        }
         self.benchmark = (options["benchmark"] as? Bool) ?? false
     }
 

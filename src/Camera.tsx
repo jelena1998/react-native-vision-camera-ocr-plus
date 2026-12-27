@@ -11,29 +11,16 @@ import type {
   Frame,
   ReadonlyFrameProcessor,
   TextRecognitionPlugin,
-  TranslatorPlugin,
   TextRecognitionOptions,
-  TranslatorOptions,
 } from './types';
-import { createTranslatorPlugin } from './translateText';
 
 export const Camera = forwardRef(function Camera(
   props: CameraTypes,
   ref: ForwardedRef<any>
 ) {
-  const { device, callback, options, mode, ...p } = props;
+  const { device, callback, options, ...p } = props;
 
-  let plugin: TranslatorPlugin['translate'] | TextRecognitionPlugin['scanText'];
-  if (mode === 'translate') {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const { translate } = useTranslate(options);
-
-    plugin = translate;
-  } else {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const { scanText } = useTextRecognition(options);
-    plugin = scanText;
-  }
+  const { scanText: plugin } = useTextRecognition(options);
 
   const runOnJS = useRunOnJS(
     (data): void => {
@@ -44,7 +31,7 @@ export const Camera = forwardRef(function Camera(
   const frameProcessor: ReadonlyFrameProcessor = useFrameProcessor(
     (frame: Frame) => {
       'worklet';
-      const data: Text[] | string = plugin(frame);
+      const data: Text[] = plugin(frame);
       runOnJS(data);
     },
     []
@@ -68,7 +55,4 @@ export function useTextRecognition(
   options?: TextRecognitionOptions
 ): TextRecognitionPlugin {
   return useMemo(() => createTextRecognitionPlugin(options), [options]);
-}
-export function useTranslate(options?: TranslatorOptions): TranslatorPlugin {
-  return useMemo(() => createTranslatorPlugin(options), [options]);
 }

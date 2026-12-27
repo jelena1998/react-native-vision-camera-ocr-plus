@@ -12,9 +12,6 @@ class RNVisionCameraOCRPackage : ReactPackage {
             FrameProcessorPluginRegistry.addFrameProcessorPlugin("scanText") { proxy, options ->
                 RNVisionCameraOCRPlugin(proxy, options)
             }
-            FrameProcessorPluginRegistry.addFrameProcessorPlugin("translate") { proxy, options ->
-                VisionCameraTranslatorPlugin(proxy, options)
-            }
         }
     }
 
@@ -24,7 +21,6 @@ class RNVisionCameraOCRPackage : ReactPackage {
 
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
             return listOf(
-                 RemoveLanguageModel(reactContext),
                  PhotoRecognizerModule(reactContext)
              )
     }

@@ -1,105 +1,5 @@
 // Test type definitions and edge cases
 describe('Type Definitions and Edge Cases', () => {
-  describe('Language type validation', () => {
-    it('should support all defined language codes', () => {
-      const supportedLanguages = [
-        'af',
-        'sq',
-        'ar',
-        'be',
-        'bn',
-        'bg',
-        'ca',
-        'zh',
-        'cs',
-        'da',
-        'nl',
-        'en',
-        'eo',
-        'et',
-        'fi',
-        'fr',
-        'gl',
-        'ka',
-        'de',
-        'el',
-        'gu',
-        'ht',
-        'he',
-        'hi',
-        'hu',
-        'is',
-        'id',
-        'ga',
-        'it',
-        'ja',
-        'kn',
-        'ko',
-        'lv',
-        'lt',
-        'mk',
-        'ms',
-        'mt',
-        'mr',
-        'no',
-        'fa',
-        'pl',
-        'pt',
-        'ro',
-        'ru',
-        'sk',
-        'sl',
-        'es',
-        'sw',
-        'tl',
-        'ta',
-        'te',
-        'th',
-        'tr',
-        'uk',
-        'ur',
-        'vi',
-        'cy',
-      ];
-
-      // This test ensures the type definitions are comprehensive
-      expect(supportedLanguages).toHaveLength(57);
-      expect(supportedLanguages).toContain('en');
-      expect(supportedLanguages).toContain('zh');
-      expect(supportedLanguages).toContain('ja');
-      expect(supportedLanguages).toContain('ko');
-    });
-
-    it('should support all text recognition languages', () => {
-      const textRecognitionLanguages = [
-        'latin',
-        'chinese',
-        'devanagari',
-        'japanese',
-        'korean',
-      ];
-
-      expect(textRecognitionLanguages).toHaveLength(5);
-      textRecognitionLanguages.forEach((lang) => {
-        expect(typeof lang).toBe('string');
-      });
-    });
-
-    it('should support all photo orientations', () => {
-      const orientations = [
-        'landscapeRight',
-        'portrait',
-        'portraitUpsideDown',
-        'landscapeLeft',
-      ];
-
-      expect(orientations).toHaveLength(4);
-      orientations.forEach((orientation) => {
-        expect(typeof orientation).toBe('string');
-      });
-    });
-  });
-
   describe('Data structure validation', () => {
     it('should validate text recognition result structure', () => {
       // Mock result that matches expected structure
@@ -170,41 +70,14 @@ describe('Type Definitions and Edge Cases', () => {
       ]).toContain(photoOptions.orientation);
     });
 
-    it('should validate translator options structure', () => {
-      const translatorOptions = {
-        from: 'en' as const,
-        to: 'es' as const,
-      };
-
-      expect(translatorOptions).toHaveProperty('from');
-      expect(translatorOptions).toHaveProperty('to');
-      expect(typeof translatorOptions.from).toBe('string');
-      expect(typeof translatorOptions.to).toBe('string');
-    });
-
     it('should validate camera types structure', () => {
       const recognizeMode = {
         callback: jest.fn(),
-        mode: 'recognize' as const,
         options: { language: 'latin' as const },
         device: { id: 'test' },
       };
 
-      const translateMode = {
-        callback: jest.fn(),
-        mode: 'translate' as const,
-        options: { from: 'en' as const, to: 'es' as const },
-        device: { id: 'test' },
-      };
-
-      // Validate recognize mode
-      expect(recognizeMode.mode).toBe('recognize');
       expect(recognizeMode.options).toHaveProperty('language');
-
-      // Validate translate mode
-      expect(translateMode.mode).toBe('translate');
-      expect(translateMode.options).toHaveProperty('from');
-      expect(translateMode.options).toHaveProperty('to');
     });
   });
 

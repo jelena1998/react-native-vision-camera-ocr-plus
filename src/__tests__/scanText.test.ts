@@ -37,7 +37,7 @@ describe('createTextRecognitionPlugin', () => {
     });
 
     it('should create plugin with custom options', () => {
-      const options = { language: 'chinese' as const };
+      const options = { language: 'latin' as const };
       mockVisionCameraProxy.initFrameProcessorPlugin.mockReturnValue(
         mockPlugin
       );
@@ -53,10 +53,6 @@ describe('createTextRecognitionPlugin', () => {
     it('should handle all supported languages', () => {
       const languages = [
         'latin',
-        'chinese',
-        'devanagari',
-        'japanese',
-        'korean',
       ] as const;
 
       languages.forEach((language) => {
@@ -178,7 +174,7 @@ describe('createTextRecognitionPlugin', () => {
   describe('Plugin lifecycle', () => {
     it('should create different plugin instances for different options', () => {
       const plugin1 = createTextRecognitionPlugin({ language: 'latin' });
-      const plugin2 = createTextRecognitionPlugin({ language: 'chinese' });
+      const plugin2 = createTextRecognitionPlugin({ benchmark: true });
 
       expect(
         mockVisionCameraProxy.initFrameProcessorPlugin
@@ -188,7 +184,7 @@ describe('createTextRecognitionPlugin', () => {
       ).toHaveBeenNthCalledWith(1, 'scanText', { language: 'latin' });
       expect(
         mockVisionCameraProxy.initFrameProcessorPlugin
-      ).toHaveBeenNthCalledWith(2, 'scanText', { language: 'chinese' });
+      ).toHaveBeenNthCalledWith(2, 'scanText', { benchmark: true });
 
       expect(plugin1).not.toBe(plugin2);
     });

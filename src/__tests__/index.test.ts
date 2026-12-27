@@ -1,12 +1,7 @@
 // Mock all dependencies
 jest.mock('../Camera', () => ({
   Camera: jest.fn(),
-  useTranslate: jest.fn(),
   useTextRecognition: jest.fn(),
-}));
-
-jest.mock('../RemoveLanguageModel', () => ({
-  RemoveLanguageModel: jest.fn(),
 }));
 
 jest.mock('../PhotoRecognizer', () => ({
@@ -21,25 +16,11 @@ describe('Index Exports', () => {
     expect(typeof index.Camera).toBe('function');
   });
 
-  it('should export useTranslate hook', () => {
-    const index = require('../index');
-
-    expect(index).toHaveProperty('useTranslate');
-    expect(typeof index.useTranslate).toBe('function');
-  });
-
   it('should export useTextRecognition hook', () => {
     const index = require('../index');
 
     expect(index).toHaveProperty('useTextRecognition');
     expect(typeof index.useTextRecognition).toBe('function');
-  });
-
-  it('should export RemoveLanguageModel function', () => {
-    const index = require('../index');
-
-    expect(index).toHaveProperty('RemoveLanguageModel');
-    expect(typeof index.RemoveLanguageModel).toBe('function');
   });
 
   it('should export PhotoRecognizer function', () => {
@@ -53,9 +34,7 @@ describe('Index Exports', () => {
     const index = require('../index');
     const expectedExports = [
       'Camera',
-      'useTranslate',
       'useTextRecognition',
-      'RemoveLanguageModel',
       'PhotoRecognizer',
     ];
 
@@ -70,9 +49,7 @@ describe('Index Exports', () => {
     const index = require('../index');
     const expectedExports = [
       'Camera',
-      'useTranslate',
       'useTextRecognition',
-      'RemoveLanguageModel',
       'PhotoRecognizer',
     ];
 
@@ -94,22 +71,11 @@ describe('Index Exports', () => {
 
     it('should import hooks correctly', () => {
       const {
-        useTranslate: MockUseTranslate,
         useTextRecognition: MockUseTextRecognition,
       } = require('../Camera');
       const index = require('../index');
 
-      expect(index.useTranslate).toBe(MockUseTranslate);
       expect(index.useTextRecognition).toBe(MockUseTextRecognition);
-    });
-
-    it('should import RemoveLanguageModel correctly', () => {
-      const {
-        RemoveLanguageModel: MockRemoveLanguageModel,
-      } = require('../RemoveLanguageModel');
-      const index = require('../index');
-
-      expect(index.RemoveLanguageModel).toBe(MockRemoveLanguageModel);
     });
 
     it('should import PhotoRecognizer correctly', () => {

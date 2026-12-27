@@ -12,10 +12,6 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
-import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 import com.mrousavy.camera.frameprocessors.Frame
@@ -37,7 +33,6 @@ import kotlin.math.roundToInt
  * rectangle, which removes any tilt of the tag, and passed to ML Kit as NV21.
  *
  * Init options:
- *  - language:  "latin" (default), "chinese", "devanagari", "japanese", "korean"
  *  - benchmark: true logs per-call timings under the "OCRTiming" logcat tag.
  *
  * Call arguments (frame/sensor coordinates):
@@ -47,13 +42,7 @@ import kotlin.math.roundToInt
 class RNVisionCameraOCRPlugin(proxy: VisionCameraProxy, options: Map<String, Any>?) :
     FrameProcessorPlugin() {
 
-    private val recognizer = when (options?.get("language")?.toString()) {
-        "chinese" -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-        "devanagari" -> TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
-        "japanese" -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-        "korean" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
-        else -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    }
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     private val benchmark = options?.get("benchmark") == true
 
